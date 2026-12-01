@@ -1,14 +1,14 @@
+
 # Create and analyze the user interaction graph
 
 import pandas as pd
 import networkx as nx
 import matplotlib.pyplot as plt
-import random
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent / "data" / "prepped_data_basic"
 
-TARGET_NODES = 20
+MAX_NODES = 20
 BASE_SIZE = 500
 SIZE_PER_ACTIVITY = 100
 EDGE_WIDTH = 1.5
@@ -24,7 +24,8 @@ def build_graph():
     for _, user in users.iterrows():
         graph.add_node(
             int(user["user_id"]),
-            name=user["display_name"]
+            name=user["display_name"],
+            activity=int(user["question_count"] + user["answer_count"])
         )
 
     for _, edge in edges.iterrows():
@@ -32,42 +33,6 @@ def build_graph():
             int(edge["source"]),
             int(edge["target"]),
             weight=int(edge["weight"])
-        )
-
-    return graph
-
-
-# Randomly select connected users
-def select_users(graph):
-    connected = list(graph.nodes())
-
-    graph.remove_nodes_from(list(nx.isolates(graph)))
-
-    if graph.number_of_nodes() == 0:
-        return graph
-
-    selected = {random.choice(list(graph.nodes()))}
-
-    while len(selected) < TARGET_NODES:
-        candidates = set()
-
-        for user in selected:
-            candidates.update(graph.successors(user))
-            candidates.update(graph.predecessors(user))
-
-        candidates -= selected
-
-        if not candidates:
-            break
-
-        selected.add(random.choice(list(candidates)))
-
-    graph = graph.subgraph(selected).copy()
-
-    # Calculate activity using only selected users
-    for user in graph.nodes():
-        graph.nodes[user]["activity"] = graph.degree(
-            user, weight="weight"
         )
 
     return graph
@@ -97,10 +62,22 @@ def calculate_metrics(graph):
 
 # Draw the graph
 def plot_graph(graph):
+    # Select the 20 users with the most activity
+    selected = sorted(
+        graph.nodes(),
+        key=lambda u: graph.nodes[u]["activity"],
+        reverse=True
+    )[:MAX_NODES]
+
+    graph = graph.subgraph(selected).copy()
+
+    graph.remove_nodes_from(list(nx.isolates(graph)))
+
     if graph.number_of_nodes() == 0:
         print("No interactions available.")
         return
 
+    # Calculate node sizes and edge widths
     node_sizes = [
         BASE_SIZE + graph.nodes[u]["activity"] * SIZE_PER_ACTIVITY
         for u in graph.nodes()
@@ -111,6 +88,7 @@ def plot_graph(graph):
         for u, v in graph.edges()
     ]
 
+    # Organize nodes automatically
     positions = nx.spring_layout(
         graph,
         k=2,
@@ -119,6 +97,7 @@ def plot_graph(graph):
         weight="weight"
     )
 
+    # Draw the graph
     plt.figure(figsize=(16, 12))
 
     nx.draw_networkx_nodes(
@@ -179,10 +158,7 @@ def main():
     print("Building graph...")
     graph = build_graph()
 
-    print("\nSelecting connected users...")
-    graph = select_users(graph)
-
-    print("Selected users:", graph.number_of_nodes())
+    print("Users:", graph.number_of_nodes())
     print("Interactions:", graph.number_of_edges())
 
     print("\nCalculating network measurements...")
