@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Raw Stack Exchange API cache (large; regenerate with setup/get_data.py)
+setup/data files/raw/
