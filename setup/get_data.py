@@ -6,6 +6,7 @@ import argparse
 import html
 import json
 import os
+import random
 import time
 from pathlib import Path
 
@@ -18,9 +19,16 @@ load_dotenv()  # Loads SE_API_KEY from the .env file in the repo root
 
 # Settings
 TAG = "java"
-SORT = "votes"  # Claude overview recommended over activity due to denser network?
-MAX_QUESTION_PAGES = 10  # 100 questions per page = 1,000 questions
-FETCH_USER_DETAILS = True  # For /users call for location, badges whatever
+SORT = "votes"  #Claude overview recommended over activity due to denser network?
+MAX_QUESTION_PAGES = 10  #100 questions per page = 1,000 questions
+FETCH_USER_DETAILS = True  #For /users call for location, badges whatever
+
+#Snowball sampling (goes from user, checks questions, checks users who answered, checks THEIR questions, loops)
+MAX_WAVES = 2  #How many times to expand after original seed askers
+MAX_USERS_PER_WAVE = 500  #Random sample per wave to maintain quota check
+MAX_PAGES_PER_USER_BATCH = 10  #Per 100 users, caps prolific askers
+ONLY_TAGGED = True  #Keep only users' questions that carry (Java) TAG
+RANDOM_SEED = 329  #Makes per wave sample reproducible
 
 API = "https://api.stackexchange.com/2.3"
 KEY = os.environ.get(
@@ -108,6 +116,102 @@ def get_users(user_ids):
     for c in chunks(user_ids):
         out += fetch_all(f"/users/{';'.join(map(str, c))}")
     return out
+
+
+def get_user_questions(user_ids): #Downloads all, then throws non-java out later
+    """Every question asked by these users (the API has no tag filter here,
+    so we filter on our side)."""
+    out = []
+    for c in chunks(user_ids):
+        out += fetch_all(
+            f"/users/{';'.join(map(str, c))}/questions",
+            max_pages=MAX_PAGES_PER_USER_BATCH,
+            sort="creation",
+            order="desc",
+            filter="withbody",
+        )
+    if ONLY_TAGGED:
+        out = [q for q in out if TAG in q.get("tags", [])]
+    return out
+
+
+def owner_id(post): #UID of QA poster
+    return (post.get("owner") or {}).get("user_id")
+
+
+def snowball(seed_q, seed_a, seed_answered_ids, refresh, max_waves, max_users):
+    """Snowball sample outward from the askers of the seed questions.
+
+    Wave 0 = askers of the seed questions. For each wave: fetch all of those
+    users' questions, fetch the answers to them, and every answerer we haven't
+    seen yet becomes the next wave. Returns (questions, answers, user -> wave).
+    """
+    rng = random.Random(RANDOM_SEED)
+    all_q = {q["question_id"]: q for q in seed_q}
+    all_a = {a["answer_id"]: a for a in seed_a}
+    answers_fetched = set(seed_answered_ids)
+
+    frontier = sorted({owner_id(q) for q in seed_q} - {None})
+    user_wave = {uid: 0 for uid in frontier}
+
+    for wave in range(max_waves):
+        if not frontier:
+            print(f"Wave {wave}: no new users, stopping early")
+            break
+        if max_users and len(frontier) > max_users:
+            #Users left out stay in data, they just don't get expanded
+            frontier = sorted(rng.sample(frontier, max_users))
+        print(f"\nWave {wave}: expanding {len(frontier)} users")
+        expanding = set(frontier)
+
+        qs = load_or_fetch(
+            f"snowball/wave{wave}_questions",
+            lambda: get_user_questions(frontier),
+            refresh,
+        )
+        for q in qs:
+            all_q.setdefault(q["question_id"], q)
+
+        todo = [
+            qid
+            for qid, q in all_q.items()
+            if owner_id(q) in expanding
+            and q.get("answer_count", 0) > 0
+            and qid not in answers_fetched
+        ]
+        ans = load_or_fetch(
+            f"snowball/wave{wave}_answers", lambda: get_answers(todo), refresh
+        )
+        answers_fetched.update(todo)
+        for a in ans:
+            all_a.setdefault(a["answer_id"], a)
+
+        #Everyone who answered a question by this wave's users is "related"
+        next_frontier = set()
+        for a in all_a.values():
+            q = all_q.get(a["question_id"])
+            uid = owner_id(a)
+            if q and owner_id(q) in expanding and uid and uid not in user_wave:
+                user_wave[uid] = wave + 1
+                next_frontier.add(uid)
+        frontier = sorted(next_frontier)
+        print(
+            f"Wave {wave} done: {len(all_q)} questions, {len(all_a)} answers, "
+            f"{len(user_wave)} users total, {len(frontier)} new for wave {wave + 1}"
+        )
+
+    #Label answerers on questions of users that weren't expanded (sampled out,
+    #or last wave) as one wave past their asker
+    for a in sorted(
+        all_a.values(),
+        key=lambda a: user_wave.get(owner_id(all_q.get(a["question_id"], {})), 1e9),
+    ):
+        asker = owner_id(all_q.get(a["question_id"], {}))
+        uid = owner_id(a)
+        if uid and uid not in user_wave and asker in user_wave:
+            user_wave[uid] = user_wave[asker] + 1
+
+    return list(all_q.values()), list(all_a.values()), user_wave
 
 
 #Cleaning helpers
@@ -234,14 +338,26 @@ def main():
     parser.add_argument(
         "--refresh", action="store_true", help="re-download from the API"
     )
+    parser.add_argument(
+        "--waves", type=int, default=MAX_WAVES, help="snowball waves to expand"
+    )
+    parser.add_argument(
+        "--max-users",
+        type=int,
+        default=MAX_USERS_PER_WAVE,
+        help="max users expanded per wave (0 = no cap)",
+    )
     args = parser.parse_args()
 
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    (RAW_DIR / "snowball").mkdir(parents=True, exist_ok=True)
 
-    #1. Extract
-    raw_q = load_or_fetch("questions", get_questions, args.refresh)
-    answered_ids = [q["question_id"] for q in raw_q if q.get("answer_count", 0) > 0]
-    raw_a = load_or_fetch("answers", lambda: get_answers(answered_ids), args.refresh)
+    #1. Extract: seed with the top TAG questions, then snowball out through users
+    seed_q = load_or_fetch("questions", get_questions, args.refresh)
+    answered_ids = [q["question_id"] for q in seed_q if q.get("answer_count", 0) > 0]
+    seed_a = load_or_fetch("answers", lambda: get_answers(answered_ids), args.refresh)
+    raw_q, raw_a, user_wave = snowball(
+        seed_q, seed_a, answered_ids, args.refresh, args.waves, args.max_users or None
+    )
 
     #2. Clean
     print("Cleaning...")
@@ -253,10 +369,13 @@ def main():
 
     user_ids = pd.concat([questions.asker_id, answers.answerer_id]).unique().tolist()
     if FETCH_USER_DETAILS:
-        raw_u = load_or_fetch("users", lambda: get_users(user_ids), args.refresh)
+        raw_u = load_or_fetch(
+            "snowball/users", lambda: get_users(user_ids), args.refresh
+        )
         users = clean_users(raw_u)
     else:
         users = users_from_owners(questions, answers)
+    users["wave"] = users["user_id"].map(user_wave).astype("Int64")
 
     #3. Export
     questions.to_csv(DATA_DIR / "questions.csv", index=False, encoding="utf-8-sig")
