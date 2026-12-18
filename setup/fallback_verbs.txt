@@ -1,0 +1,4 @@
+# TODO(Vassilios): manual verb mapping goes here, one "verb,level" per line (level 1-6 or its name, e.g. "iterate,Apply").
+# Candidates are in setup/data files/unmapped_verbs.csv, most frequent first.
+# Entries here override the seed table and WordNet synonyms. Afterwards re-run, in order:
+# setup/preproc.py, graphing/prep_blooms.py, graphing/prep_toxic.py, graphing/analyze_toxicity.py

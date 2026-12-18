@@ -1,3 +1,7 @@
+# TODO(Vassilios): the edges are ready in graphing/data/prepped_data_blooms/bloom_edges.csv
+# (source, target, bloom_level, bloom_name, weight; one row per user pair per level, level 0 = Unclassified).
+# Run setup/preproc.py then graphing/prep_blooms.py to regenerate it.
+
 #The Bloom's level will then be incorporated into 
 #the edges of the graph, and you will want a separate
 #edge for each level of the Bloom's taxonomy. For 

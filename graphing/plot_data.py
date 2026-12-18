@@ -73,6 +73,10 @@ def select_users(graph):
     return graph
 
 
+# TODO(Vassilios): graphing/network_metrics.py also writes prepped_data_basic/network_metrics.csv
+# (full graph: in/out-degree centrality, hubs, authorities, pagerank, betweenness, closeness),
+# so whichever script runs last overwrites the other. Consider removing calculate_metrics and
+# reading that file for the selected users instead.
 # Calculate network measurements
 def calculate_metrics(graph):
     in_degree = nx.in_degree_centrality(graph)
