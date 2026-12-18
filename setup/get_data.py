@@ -19,7 +19,7 @@ load_dotenv()  # Loads SE_API_KEY from the .env file in the repo root
 
 # Settings
 TAG = "java"
-SORT = "votes"  #Claude overview recommended over activity due to denser network?
+SORT = "votes"  
 MAX_QUESTION_PAGES = 10  #100 questions per page = 1,000 questions
 FETCH_USER_DETAILS = True  #For /users call for location, badges whatever
 
