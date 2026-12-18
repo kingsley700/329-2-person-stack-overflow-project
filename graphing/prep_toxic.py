@@ -10,7 +10,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SOURCE_DIR = BASE_DIR / "setup" / "data files"
 BLOOMS_DIR = Path(__file__).resolve().parent / "data" / "prepped_data_blooms"
 DATA_DIR = Path(__file__).resolve().parent / "data" / "prepped_data_toxic"
-PARTIAL_FILE = DATA_DIR / "answer_scores_partial.csv"
+CACHE_FILE = DATA_DIR / "toxicity_cache.csv"
 
 MODEL_NAME = "s-nlp/roberta_toxicity_classifier"
 BATCH_SIZE = 32
@@ -33,9 +33,9 @@ def read_data():
 
 
 def score_answers(answers):
-    done = pd.read_csv(PARTIAL_FILE) if PARTIAL_FILE.exists() else pd.DataFrame(columns=["answer_id", "toxicity"])
+    done = pd.read_csv(CACHE_FILE) if CACHE_FILE.exists() else pd.DataFrame(columns=["answer_id", "toxicity"])
     todo = answers[~answers["answer_id"].isin(done["answer_id"])]
-    # code-only answers have no text left
+    # code-only answers have no text left, they stay unscored (NaN) so they don't pull averages down
     todo = todo[todo["body"].str.strip() != ""]
     # similar lengths per batch = less padding
     todo = todo.iloc[todo["body"].str.len().argsort()]
@@ -64,15 +64,13 @@ def score_answers(answers):
 
             if batch_num % SAVE_EVERY == 0 or batch_num == total_batches:
                 pd.DataFrame(results, columns=["answer_id", "toxicity"]).to_csv(
-                    PARTIAL_FILE, mode="a", header=not PARTIAL_FILE.exists(), index=False
+                    CACHE_FILE, mode="a", header=not CACHE_FILE.exists(), index=False
                 )
                 results = []
                 print(f"  batch {batch_num}/{total_batches}")
 
-    scores = pd.read_csv(PARTIAL_FILE).drop_duplicates("answer_id")
-    answers = answers.merge(scores, on="answer_id", how="left")
-    answers["toxicity"] = answers["toxicity"].fillna(0.0)
-    return answers
+    scores = pd.read_csv(CACHE_FILE).drop_duplicates("answer_id")
+    return answers.merge(scores, on="answer_id", how="left")
 
 
 def prepare_answers(questions, answers):
@@ -82,7 +80,7 @@ def prepare_answers(questions, answers):
 
 def prepare_users(scored, users):
     user_toxicity = scored.groupby("answerer_id")["toxicity"].agg(
-        answers="size", avg_toxicity="mean", max_toxicity="max"
+        answers="size", scored_answers="count", avg_toxicity="mean", max_toxicity="max"
     ).reset_index().rename(columns={"answerer_id": "user_id"})
 
     names = users[["user_id", "display_name"]].drop_duplicates("user_id")
@@ -132,6 +130,7 @@ def main():
     print("\nAnswer toxicity:")
     print(scored["toxicity"].describe().to_string())
     print("Answers over 0.5:", int((scored["toxicity"] > 0.5).sum()))
+    print("Unscored (code only):", int(scored["toxicity"].isna().sum()))
     print("\nSaved", ", ".join(saved))
 
 
