@@ -1,17 +1,21 @@
-
 # Create and analyze the user interaction graph
 
 import pandas as pd
 import networkx as nx
 import matplotlib.pyplot as plt
+import random
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent / "data" / "prepped_data_basic"
 
-MAX_NODES = 20
+TARGET_NODES = 20
 BASE_SIZE = 500
 SIZE_PER_ACTIVITY = 100
-EDGE_WIDTH = 1.5
+SEED_NUM = 12   #usually used seed 42. on our data
+
+ARROW_SIZE = 15
+BASE_EDGE_WIDTH = 1
+EDGE_WIDTH_PER_INTERACTION = 3#nearly always unused even if here. not many repeat interactions would appear in the data.
 
 
 # Read the prepared data and build the graph
@@ -24,8 +28,7 @@ def build_graph():
     for _, user in users.iterrows():
         graph.add_node(
             int(user["user_id"]),
-            name=user["display_name"],
-            activity=int(user["question_count"] + user["answer_count"])
+            name=user["display_name"]
         )
 
     for _, edge in edges.iterrows():
@@ -33,6 +36,41 @@ def build_graph():
             int(edge["source"]),
             int(edge["target"]),
             weight=int(edge["weight"])
+        )
+
+    return graph
+
+
+# Randomly select connected users
+def select_users(graph):
+    random.seed(SEED_NUM)#
+    graph.remove_nodes_from(list(nx.isolates(graph)))
+
+    if graph.number_of_nodes() == 0:
+        return graph
+
+    selected = {random.choice(list(graph.nodes()))}
+
+    while len(selected) < TARGET_NODES:
+        candidates = set()
+
+        for user in selected:
+            candidates.update(graph.successors(user))
+            candidates.update(graph.predecessors(user))
+
+        candidates -= selected
+
+        if not candidates:
+            break
+
+        selected.add(random.choice(list(candidates)))
+
+    graph = graph.subgraph(selected).copy()
+
+    # Calculate activity using only selected users
+    for user in graph.nodes():
+        graph.nodes[user]["activity"] = graph.degree(
+            user, weight="weight"
         )
 
     return graph
@@ -62,33 +100,21 @@ def calculate_metrics(graph):
 
 # Draw the graph
 def plot_graph(graph):
-    # Select the 20 users with the most activity
-    selected = sorted(
-        graph.nodes(),
-        key=lambda u: graph.nodes[u]["activity"],
-        reverse=True
-    )[:MAX_NODES]
-
-    graph = graph.subgraph(selected).copy()
-
-    graph.remove_nodes_from(list(nx.isolates(graph)))
-
     if graph.number_of_nodes() == 0:
         print("No interactions available.")
         return
 
-    # Calculate node sizes and edge widths
     node_sizes = [
         BASE_SIZE + graph.nodes[u]["activity"] * SIZE_PER_ACTIVITY
         for u in graph.nodes()
     ]
 
     edge_widths = [
-        EDGE_WIDTH * graph[u][v]["weight"] ** 0.5
+        BASE_EDGE_WIDTH +
+        EDGE_WIDTH_PER_INTERACTION * (graph[u][v]["weight"] - 1)
         for u, v in graph.edges()
     ]
 
-    # Organize nodes automatically
     positions = nx.spring_layout(
         graph,
         k=2,
@@ -97,7 +123,6 @@ def plot_graph(graph):
         weight="weight"
     )
 
-    # Draw the graph
     plt.figure(figsize=(16, 12))
 
     nx.draw_networkx_nodes(
@@ -109,20 +134,31 @@ def plot_graph(graph):
         linewidths=1.5
     )
 
-    nx.draw_networkx_edges(
-        graph,
-        positions,
-        width=edge_widths,
-        edge_color="#777777",
-        alpha=0.65,
-        style="dashed",
-        arrows=True,
-        arrowsize=25,
-        arrowstyle="-|>",
-        connectionstyle="arc3,rad=0.12",
-        min_source_margin=15,
-        min_target_margin=20
-    )
+    # Draw edges, curving opposite directions separately
+    for source, target in graph.edges():
+        if graph.has_edge(target, source):
+            curve = 0.2 if source < target else -0.2
+        else:
+            curve = 0.0
+
+        nx.draw_networkx_edges(
+            graph,
+            positions,
+            edgelist=[(source, target)],
+            width=[
+                BASE_EDGE_WIDTH +
+                EDGE_WIDTH_PER_INTERACTION *
+                (graph[source][target]["weight"] - 1)
+            ],
+            edge_color="black",
+            style="dotted",
+            arrows=True,
+            arrowsize=ARROW_SIZE,
+            arrowstyle="-|>",
+            connectionstyle=f"arc3,rad={curve}",
+            min_source_margin=15,
+            min_target_margin=20
+        )
 
     nx.draw_networkx_labels(
         graph,
@@ -140,7 +176,7 @@ def plot_graph(graph):
     plt.tight_layout()
 
     plt.savefig(
-        DATA_DIR / "user_interaction_network.png",
+         DATA_DIR.parent.parent / "plots" / "user_interaction_network.png",
         dpi=300,
         bbox_inches="tight"
     )
@@ -158,7 +194,10 @@ def main():
     print("Building graph...")
     graph = build_graph()
 
-    print("Users:", graph.number_of_nodes())
+    print("\nSelecting connected users...")
+    graph = select_users(graph)
+
+    print("Selected users:", graph.number_of_nodes())
     print("Interactions:", graph.number_of_edges())
 
     print("\nCalculating network measurements...")
