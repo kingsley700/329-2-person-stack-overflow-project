@@ -6,11 +6,13 @@ from pathlib import Path
 from scipy import stats
 
 GRAPHING_DIR = Path(__file__).resolve().parent
+SOURCE_DIR = GRAPHING_DIR.parent / "setup" / "data files"
 BLOOMS_DIR = GRAPHING_DIR / "data" / "prepped_data_blooms"
 TOXIC_DIR = GRAPHING_DIR / "data" / "prepped_data_toxic"
 DATA_DIR = GRAPHING_DIR / "data" / "analysis"
 
 TOXIC_THRESHOLD = 0.5
+TOP_TOXIC = 10
 
 
 def read_data():
@@ -34,7 +36,7 @@ def summarize_levels(answers):
 
 # Scores are heavily skewed toward 0, so both tests are rank-based.
 # Unclassified questions have no cognitive level and are left out.
-def test_association(answers):
+def association_tests(answers):
     classified = answers[answers["bloom_level"] > 0]
     groups = [group["toxicity"] for _, group in classified.groupby("bloom_level")]
 
@@ -52,6 +54,11 @@ def test_association(answers):
     return pd.DataFrame(results.items(), columns=["metric", "value"])
 
 
+def most_toxic(answers):
+    bodies = pd.read_csv(SOURCE_DIR / "answers.csv")[["answer_id", "body"]]
+    return answers.nlargest(TOP_TOXIC, "toxicity").merge(bodies, on="answer_id", how="left")
+
+
 def main():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -60,16 +67,20 @@ def main():
 
     print("Comparing levels...")
     summary = summarize_levels(answers)
-    tests = test_association(answers)
+    tests = association_tests(answers)
+    top = most_toxic(answers)
 
     summary.to_csv(DATA_DIR / "toxicity_by_bloom_level.csv", index=False)
     tests.to_csv(DATA_DIR / "toxicity_bloom_tests.csv", index=False)
+    top.to_csv(DATA_DIR / "most_toxic_answers.csv", index=False)
 
     print("\nToxicity per Bloom's level:")
     print(summary.to_string(index=False))
     print("\nAssociation tests:")
     print(tests.to_string(index=False))
-    print("\nSaved toxicity_by_bloom_level.csv, toxicity_bloom_tests.csv")
+    print(f"\nTop {TOP_TOXIC} most toxic answers:")
+    print(top[["answer_id", "bloom_name", "toxicity", "insult", "obscene"]].to_string(index=False))
+    print("\nSaved toxicity_by_bloom_level.csv, toxicity_bloom_tests.csv, most_toxic_answers.csv")
 
 
 if __name__ == "__main__":

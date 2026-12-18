@@ -1,28 +1,14 @@
-# Degree and centrality measurements for the user interaction graph
-# Edge direction: answerer (source) -> asker (target)
+# Degree and centrality measurements for the full user interaction graph
+# Run prep_data.py first
 
 import pandas as pd
 import networkx as nx
-from pathlib import Path
 
-DATA_DIR = Path(__file__).resolve().parent / "data" / "prepped_data_basic"
+from network import BASIC_DIR as DATA_DIR, load_graph
 
 TOP_N = 10
 BETWEENNESS_K = None  # None = exact; set e.g. 2000 to sample if too slow
 SEED = 329
-
-
-def build_graph():
-    users = pd.read_csv(DATA_DIR / "users.csv")
-    edges = pd.read_csv(DATA_DIR / "edges.csv")
-
-    graph = nx.DiGraph()
-    for _, user in users.iterrows():
-        graph.add_node(int(user["user_id"]), name=user["display_name"])
-    for _, edge in edges.iterrows():
-        graph.add_edge(int(edge["source"]), int(edge["target"]), weight=int(edge["weight"]))
-
-    return graph
 
 
 def node_metrics(graph):
@@ -123,7 +109,7 @@ def top_users(metrics):
 
 def main():
     print("Building graph...")
-    graph = build_graph()
+    graph = load_graph()
     print("Users:", graph.number_of_nodes())
     print("Interactions:", graph.number_of_edges())
 

@@ -1,10 +1,10 @@
-# Score each answer's toxicity from 0 (neutral) to 1 (toxic), then average per user and per edge
+# Score each answer's toxicity with Detoxify from 0 (neutral) to 1 (toxic), then average per user and per edge
 # Run prep_blooms.py first to also get per-level edge toxicity
 
 import pandas as pd
 import torch
+from detoxify import Detoxify
 from pathlib import Path
-from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SOURCE_DIR = BASE_DIR / "setup" / "data files"
@@ -12,12 +12,13 @@ BLOOMS_DIR = Path(__file__).resolve().parent / "data" / "prepped_data_blooms"
 DATA_DIR = Path(__file__).resolve().parent / "data" / "prepped_data_toxic"
 CACHE_FILE = DATA_DIR / "toxicity_cache.csv"
 
-MODEL_NAME = "s-nlp/roberta_toxicity_classifier"
+MODEL_TYPE = "original"
 BATCH_SIZE = 32
-MAX_LENGTH = 512  # model limit, longer answers are truncated
-SAVE_EVERY = 20  # batches between progress saves
+SAVE_EVERY = 20  # batches between cache saves, so an interrupted run resumes where it stopped
 
 MAX_ANSWERS = 0  # >0 to test on a sample
+
+ANSWER_COLUMNS = ["answer_id", "question_id", "answerer_id", "asker_id", "score", "is_accepted"]
 
 
 def read_data():
@@ -33,7 +34,7 @@ def read_data():
 
 
 def score_answers(answers):
-    done = pd.read_csv(CACHE_FILE) if CACHE_FILE.exists() else pd.DataFrame(columns=["answer_id", "toxicity"])
+    done = pd.read_csv(CACHE_FILE) if CACHE_FILE.exists() else pd.DataFrame(columns=["answer_id"])
     todo = answers[~answers["answer_id"].isin(done["answer_id"])]
     # code-only answers have no text left, they stay unscored (NaN) so they don't pull averages down
     todo = todo[todo["body"].str.strip() != ""]
@@ -42,40 +43,28 @@ def score_answers(answers):
     print(f"Already scored: {len(done)}, to score: {len(todo)}")
 
     if len(todo) > 0:
-        tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-        model = AutoModelForSequenceClassification.from_pretrained(MODEL_NAME)
-        model.eval()
-        toxic_index = model.config.label2id["toxic"]
+        model = Detoxify(MODEL_TYPE)
+        batches = [todo.iloc[start:start + BATCH_SIZE] for start in range(0, len(todo), BATCH_SIZE)]
 
         results = []
-        total_batches = (len(todo) + BATCH_SIZE - 1) // BATCH_SIZE
-        for batch_num, start in enumerate(range(0, len(todo), BATCH_SIZE), start=1):
-            batch = todo.iloc[start:start + BATCH_SIZE]
-            inputs = tokenizer(
-                list(batch["body"]),
-                padding=True,
-                truncation=True,
-                max_length=MAX_LENGTH,
-                return_tensors="pt"
-            )
+        for batch_num, batch in enumerate(batches, start=1):
             with torch.no_grad():
-                probs = torch.softmax(model(**inputs).logits, dim=-1)[:, toxic_index]
-            results += zip(batch["answer_id"], probs.tolist())
+                scores = model.predict(list(batch["body"]))
+            results.append(pd.DataFrame(scores, index=batch["answer_id"]))
 
-            if batch_num % SAVE_EVERY == 0 or batch_num == total_batches:
-                pd.DataFrame(results, columns=["answer_id", "toxicity"]).to_csv(
+            if batch_num % SAVE_EVERY == 0 or batch_num == len(batches):
+                pd.concat(results).rename_axis("answer_id").reset_index().to_csv(
                     CACHE_FILE, mode="a", header=not CACHE_FILE.exists(), index=False
                 )
                 results = []
-                print(f"  batch {batch_num}/{total_batches}")
+                print(f"  batch {batch_num}/{len(batches)}")
 
-    scores = pd.read_csv(CACHE_FILE).drop_duplicates("answer_id")
-    return answers.merge(scores, on="answer_id", how="left")
+    return pd.read_csv(CACHE_FILE).drop_duplicates("answer_id")
 
 
-def prepare_answers(questions, answers):
-    scored = answers.merge(questions[["question_id", "asker_id"]], on="question_id", how="inner")
-    return scored[["answer_id", "question_id", "answerer_id", "asker_id", "score", "is_accepted", "toxicity"]]
+def prepare_answers(questions, answers, scores):
+    answers = answers.merge(questions[["question_id", "asker_id"]], on="question_id", how="inner")
+    return answers[ANSWER_COLUMNS].merge(scores, on="answer_id", how="left")
 
 
 def prepare_users(scored, users):
@@ -89,8 +78,7 @@ def prepare_users(scored, users):
 
 # Same edges as prep_data, with average toxicity
 def prepare_edges(scored, group_cols):
-    interactions = scored.dropna(subset=["answerer_id", "asker_id"])
-    interactions = interactions[interactions["answerer_id"] != interactions["asker_id"]]
+    interactions = scored[scored["answerer_id"] != scored["asker_id"]]
 
     edges = interactions.groupby(["answerer_id", "asker_id"] + group_cols)["toxicity"].agg(
         weight="size", avg_toxicity="mean"
@@ -106,8 +94,8 @@ def main():
     questions, answers, users = read_data()
 
     print("Scoring answers...")
-    answers = score_answers(answers)
-    scored = prepare_answers(questions, answers)
+    scores = score_answers(answers)
+    scored = prepare_answers(questions, answers, scores)
 
     print("Averaging per user and edge...")
     user_toxicity = prepare_users(scored, users)

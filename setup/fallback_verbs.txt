@@ -1,4 +1,108 @@
-# TODO(Vassilios): manual verb mapping goes here, one "verb,level" per line (level 1-6 or its name, e.g. "iterate,Apply").
-# Candidates are in setup/data files/unmapped_verbs.csv, most frequent first.
-# Entries here override the seed table and WordNet synonyms. Afterwards re-run, in order:
-# setup/preproc.py, graphing/prep_blooms.py, graphing/prep_toxic.py, graphing/analyze_toxicity.py
+# Manual Bloom's mapping for verbs left unmatched after the seed table and WordNet synonyms
+# One "verb,level" per line. Overrides both, so re-run preproc.py and everything after it when this changes.
+# Verbs that say nothing about the cognitive task (be, do, have, want, seem, ...) are left unmapped on purpose.
+
+# Remember
+fetch,Remember
+obtain,Remember
+search,Remember
+specify,Remember
+
+# Understand
+represent,Understand
+
+# Apply: concrete programming operations, like run/install/configure in the seed table
+access,Apply
+accomplish,Apply
+achieve,Apply
+annotate,Apply
+append,Apply
+assign,Apply
+attach,Apply
+avoid,Apply
+bind,Apply
+call,Apply
+cast,Apply
+catch,Apply
+commit,Apply
+compile,Apply
+concatenate,Apply
+connect,Apply
+consume,Apply
+copy,Apply
+declare,Apply
+decompile,Apply
+delete,Apply
+disable,Apply
+display,Apply
+download,Apply
+edit,Apply
+enable,Apply
+encode,Apply
+encrypt,Apply
+export,Apply
+expose,Apply
+extract,Apply
+filter,Apply
+fix,Apply
+format,Apply
+import,Apply
+increase,Apply
+increment,Apply
+initialize,Apply
+inject,Apply
+insert,Apply
+instantiate,Apply
+iterate,Apply
+launch,Apply
+limit,Apply
+load,Apply
+log,Apply
+maintain,Apply
+manage,Apply
+migrate,Apply
+mock,Apply
+override,Apply
+parse,Apply
+persist,Apply
+populate,Apply
+prevent,Apply
+print,Apply
+process,Apply
+publish,Apply
+query,Apply
+read,Apply
+reduce,Apply
+register,Apply
+remove,Apply
+render,Apply
+replace,Apply
+resolve,Apply
+reuse,Apply
+save,Apply
+send,Apply
+serialize,Apply
+sort,Apply
+split,Apply
+store,Apply
+submit,Apply
+synchronize,Apply
+throw,Apply
+trigger,Apply
+update,Apply
+upgrade,Apply
+upload,Apply
+wrap,Apply
+
+# Analyze
+figure,Analyze
+isolate,Analyze
+monitor,Analyze
+
+# Evaluate
+assert,Evaluate
+pick,Evaluate
+
+# Create
+automate,Create
+structure,Create
