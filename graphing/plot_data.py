@@ -11,6 +11,7 @@ DATA_DIR = Path(__file__).resolve().parent / "data" / "prepped_data_basic"
 TARGET_NODES = 20
 BASE_SIZE = 500
 SIZE_PER_ACTIVITY = 100
+SEED_NUM = 12   #usually used seed 42. on our data
 
 ARROW_SIZE = 15
 BASE_EDGE_WIDTH = 1
@@ -42,7 +43,7 @@ def build_graph():
 
 # Randomly select connected users
 def select_users(graph):
-    random.seed(42)
+    random.seed(SEED_NUM)#
     graph.remove_nodes_from(list(nx.isolates(graph)))
 
     if graph.number_of_nodes() == 0:
