@@ -145,5 +145,14 @@ To generate a larger graph, increase the `TARGET_NODES` variable near the top of
 
 ## Project Structure
 
-The project is organized into separate directories for data retrieval, preprocessing, documentation, and graph generation.
+the project is organized into 2 seperate folders. one for data retrival and proccecing, and another for getting data while interperting results
 
+
+## bug status
+Main
+data gathered and shown is too small to have mutiple interaction between users. 
+larger may solve this, but it is untested. 
+
+
+other
+this procecess has not been tested on systems other than windows. 
