@@ -1,4 +1,3 @@
-
 # Degree and centrality measurements for the user interaction graph
 # Edge direction: answerer (source) -> asker (target)
 

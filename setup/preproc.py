@@ -52,6 +52,7 @@ def lemmatize_verbs(text):
 
 
 def lemmatize_verb(word, tag):
+    # _morphy returns every base form, the public morphy() only the first ("found" -> "found")
     candidates = wordnet._morphy(word, wordnet.VERB)
     if not candidates:
         return word
