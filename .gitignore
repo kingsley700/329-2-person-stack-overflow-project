@@ -1,4 +1,8 @@
-*.csv
+#other
+edges.csv
+network_metrics.csv
+users.csv
+
 
 
 # Byte-compiled / optimized / DLL files
