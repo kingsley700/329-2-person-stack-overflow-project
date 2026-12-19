@@ -93,15 +93,35 @@ update,Apply
 upgrade,Apply
 upload,Apply
 wrap,Apply
+authenticate,Apply
+benchmark,Apply
+calculate,Apply
+debug,Apply
+deserialize,Apply
+encapsulate,Apply
+execute,Apply
+rebuild,Apply
+refactor,Apply
+reinstall,Apply
+troubleshoot,Apply
+
 
 # Analyze
 figure,Analyze
 isolate,Analyze
 monitor,Analyze
+inspect,Analyze
+investigate,Analyze
+reconstruct,Analyze
+reproduce,Analyze
+verify,Analyze
 
 # Evaluate
 assert,Evaluate
 pick,Evaluate
+compare,Evaluate
+optimize,Evaluate
+validate,Evaluate
 
 # Create
 automate,Create

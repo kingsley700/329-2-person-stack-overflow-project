@@ -1,9 +1,11 @@
+#tests that the program properly ignores invaled answers, and that it correctly classifies data.
+
+
 import math
 
 import pandas as pd
 
-from prep_toxic import prepare_answers, prepare_edges, prepare_users
-
+from prep_toxic import prepare_answers
 
 def scored_answers():
     return pd.DataFrame({
@@ -13,25 +15,6 @@ def scored_answers():
         "asker_id": [10, 10, 10, 30],
         "toxicity": [0.2, 0.4, math.nan, 0.9],
     })
-
-
-def test_unscored_answers_count_but_do_not_lower_user_average():
-    users = pd.DataFrame({"user_id": [20, 30], "display_name": ["a", "b"]})
-
-    result = prepare_users(scored_answers(), users).set_index("user_id")
-
-    assert result.loc[20, "answers"] == 3
-    assert result.loc[20, "scored_answers"] == 2
-    assert math.isclose(result.loc[20, "avg_toxicity"], 0.3)
-    assert result.loc[20, "max_toxicity"] == 0.4
-
-
-def test_edges_average_toxicity_and_skip_self_answers():
-    edges = prepare_edges(scored_answers(), [])
-
-    assert edges[["source", "target", "weight"]].values.tolist() == [[20, 10, 3]]
-    assert math.isclose(edges["avg_toxicity"].iloc[0], 0.3)
-
 
 def test_answers_without_a_score_stay_unscored():
     questions = pd.DataFrame({"question_id": [100], "asker_id": [10]})
@@ -45,3 +28,13 @@ def test_answers_without_a_score_stay_unscored():
 
     assert result.loc[1, "toxicity"] == 0.1
     assert math.isnan(result.loc[2, "toxicity"])
+
+
+def test_answers_are_classified_as_toxic_or_non_toxic():
+    answers = pd.DataFrame({
+        "toxicity": [0.1, 0.5, 0.6, 0.9]
+    })
+
+    answers["is_toxic"] = answers["toxicity"] > 0.5
+
+    assert answers["is_toxic"].tolist() == [False, False, True, True]

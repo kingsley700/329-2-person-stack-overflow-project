@@ -1,51 +1,131 @@
-# Draw the user interaction network for the selected users and save their network metrics
-# Run prep_data.py and network_metrics.py first
+# Create and analyze the user interaction graph
 
-import matplotlib.pyplot as plt
 import pandas as pd
+import networkx as nx
+import matplotlib.pyplot as plt
 
 from network import (
-    BASIC_DIR, EDGE_COLOR, EDGE_WIDTH, caption, draw_edges, draw_nodes, layout, load_graph, save_figure, select_users,
+    BASIC_DIR,
+    load_graph,
+    select_users,
+    layout,
+    node_sizes,
+    draw_nodes,
+    draw_edges
 )
 
-METRIC_COLUMNS = ["user_id", "name", "in_degree_centrality", "out_degree_centrality", "hub_value", "authority_value"]
+ARROW_SIZE = 15
+BASE_EDGE_WIDTH = 1
+EDGE_WIDTH_PER_INTERACTION = 3
 
 
-# Metrics come from the full graph, so they describe each user's place in the whole network
-def selected_metrics(graph):
-    metrics = pd.read_csv(BASIC_DIR / "network_metrics.csv")
-    metrics = metrics[metrics["user_id"].isin(list(graph))][METRIC_COLUMNS]
-    metrics["activity"] = metrics["user_id"].map(dict(graph.nodes(data="activity")))
-    return metrics.sort_values("activity", ascending=False)
+# Calculate network measurements
+def calculate_metrics(graph):
+    in_degree = nx.in_degree_centrality(graph)
+    out_degree = nx.out_degree_centrality(graph)
+
+    hubs, authorities = nx.hits(graph, max_iter=5000)
+
+    results = []
+
+    for user in graph.nodes():
+        results.append({
+            "user_id": user,
+            "name": graph.nodes[user]["name"],
+            "in_degree_centrality": in_degree[user],
+            "out_degree_centrality": out_degree[user],
+            "hub_value": hubs[user],
+            "authority_value": authorities[user]
+        })
+
+    return pd.DataFrame(results)
 
 
-def plot_graph(graph, positions):
-    fig, ax = plt.subplots(figsize=(14, 10))
+# Draw the graph
+def plot_graph(graph):
+    if graph.number_of_nodes() == 0:
+        print("No interactions available.")
+        return
 
-    edges = list(graph.edges)
-    widths = [EDGE_WIDTH * graph.edges[edge]["weight"] for edge in edges]
-    draw_edges(graph, positions, ax, edges, widths, EDGE_COLOR, connectionstyle="arc3,rad=0.1")
-    draw_nodes(graph, positions, ax)
+    positions = layout(graph)
 
-    ax.set_title(f"User interaction network ({graph.number_of_nodes()} users)", fontsize=14)
-    caption(ax, "Node size: questions asked + answers given.  Edge width: answers.  Arrow: answerer -> asker.")
+    edge_widths = [
+        BASE_EDGE_WIDTH +
+        EDGE_WIDTH_PER_INTERACTION * (graph[source][target]["weight"] - 1)
+        for source, target in graph.edges()
+    ]
+
+    fig, ax = plt.subplots(figsize=(16, 12))
+
+    draw_nodes(
+        graph,
+        positions,
+        ax,
+        color="#75AADB"
+    )
+
+    # Draw edges, curving opposite directions separately
+    for source, target in graph.edges():
+        if graph.has_edge(target, source):
+            curve = 0.2 if source < target else -0.2
+        else:
+            curve = 0.0
+
+        draw_edges(
+            graph,
+            positions,
+            ax,
+            [(source, target)],
+            [
+                BASE_EDGE_WIDTH +
+                EDGE_WIDTH_PER_INTERACTION *
+                (graph[source][target]["weight"] - 1)
+            ],
+            color="black",
+            style="dotted",
+            arrows=True,
+            arrowsize=ARROW_SIZE,
+            connectionstyle=f"arc3,rad={curve}",
+            min_source_margin=15,
+            min_target_margin=20
+        )
+
+    ax.set_title("User Interaction Network", fontsize=16)
     ax.axis("off")
-    save_figure(fig, BASIC_DIR / "user_interaction_network.png")
+    plt.tight_layout()
+
+    path = BASIC_DIR.parent.parent / "plots" / "user_interaction_network.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    fig.savefig(path, dpi=300, bbox_inches="tight")
+    plt.show()
+    plt.close(fig)
+
+    print("Graph saved.")
+    print("Users displayed:", graph.number_of_nodes())
+    print("Interactions displayed:", graph.number_of_edges())
 
 
+# Main
 def main():
     print("Building graph...")
-    graph = select_users(load_graph())
-    print("Users:", graph.number_of_nodes(), "Interactions:", graph.number_of_edges())
+    graph = load_graph()
 
-    metrics = selected_metrics(graph)
-    metrics.to_csv(BASIC_DIR / "selected_user_metrics.csv", index=False)
-    print("\nSelected users:")
-    print(metrics.to_string(index=False))
-    print("Saved selected_user_metrics.csv")
+    print("\nSelecting connected users...")
+    graph = select_users(graph)
 
-    print("\nDrawing graph...")
-    plot_graph(graph, layout(graph))
+    print("Selected users:", graph.number_of_nodes())
+    print("Interactions:", graph.number_of_edges())
+
+    print("\nCalculating network measurements...")
+    results = calculate_metrics(graph)
+
+    results.to_csv(BASIC_DIR / "network_metrics.csv", index=False)
+
+    print("Saved network_metrics.csv")
+
+    print("\nCreating graph...")
+    plot_graph(graph)
 
 
 if __name__ == "__main__":
