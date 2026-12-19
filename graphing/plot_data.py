@@ -11,7 +11,7 @@ DATA_DIR = Path(__file__).resolve().parent / "data" / "prepped_data_basic"
 TARGET_NODES = 20
 BASE_SIZE = 500
 SIZE_PER_ACTIVITY = 100
-SEED_NUM = 12   #usually used seed 42. on our data
+SEED_NUM = 42   #usually used seed 42. on our data. you
 
 ARROW_SIZE = 15
 BASE_EDGE_WIDTH = 1

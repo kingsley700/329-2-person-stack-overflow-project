@@ -1,1 +1,0 @@
-# From the same dataset, analyze each question and categorize it at a Bloom's taxonomy level (use the verbs in the verbs table).

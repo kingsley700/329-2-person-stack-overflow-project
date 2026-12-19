@@ -112,13 +112,17 @@ Before running `plot_data.py`, execute:
 py graphing/prep_data.py
 ```
 
-This generates three CSV files:
+This generates three CSV files in graphing\data\prepped_data_basic:
 
 | File | Description |
 |---|---|
 | `edges.csv` | Contains edge weights representing connections between users. |
 | `network_metrics.csv` | Contains network metrics for each node, including in-degree centrality, out-degree centrality, hub value, and authority value. |
 | `users.csv` | Contains the user data, updated with question and answer counts. |
+
+it also makes a png at graphing\plots
+
+user_interaction_network.png
 
 ## 3. Plotting the Data
 
@@ -141,6 +145,8 @@ py graphing/prep_data.py
 The resulting visualization displays the network of connections between Stack Overflow users using the generated edge data.
 
 To generate a larger graph, increase the `TARGET_NODES` variable near the top of `graphing/plot_data.py`.
+
+If you get a graph with a root node, change SEED_NUM near the top
 
 
 ## Project Structure
