@@ -1,0 +1,7 @@
+metric,value
+answers_tested,18791.0
+kruskal_h,24.64913245530699
+kruskal_p,0.0001628351724981378
+kruskal_epsilon_squared,0.0013118218443484294
+spearman_rho,-0.01433342930311609
+spearman_p,0.04943732629094706

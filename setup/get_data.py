@@ -1,6 +1,4 @@
-# import and use stack exchange api
-# import the '#java' tag data into a csv
-# store all data in data files folder
+# Collect questions, answers and users for one Stack Overflow tag, clean them and save them as CSV
 
 import argparse
 import html
@@ -15,33 +13,28 @@ import requests
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 
-load_dotenv()  # Loads SE_API_KEY from the .env file in the repo root
+load_dotenv()
 
-# Settings
 TAG = "java"
-SORT = "votes"  #Claude overview recommended over activity due to denser network?
-MAX_QUESTION_PAGES = 10  #100 questions per page = 1,000 questions
-FETCH_USER_DETAILS = True  #For /users call for location, badges whatever
+SORT = "votes"
+MAX_QUESTION_PAGES = 10  # 100 questions per page
+FETCH_USER_DETAILS = True  # extra /users calls for location and badges
 
-#Snowball sampling (goes from user, checks questions, checks users who answered, checks THEIR questions, loops)
-MAX_WAVES = 2  #How many times to expand after original seed askers
-MAX_USERS_PER_WAVE = 500  #Random sample per wave to maintain quota check
-MAX_PAGES_PER_USER_BATCH = 10  #Per 100 users, caps prolific askers
-ONLY_TAGGED = True  #Keep only users' questions that carry (Java) TAG
-RANDOM_SEED = 329  #Makes per wave sample reproducible
+# Snowball sampling: seed askers -> their questions -> the users who answered -> their questions -> ...
+MAX_WAVES = 2
+MAX_USERS_PER_WAVE = 500  # random sample per wave, keeps API quota in check
+MAX_PAGES_PER_USER_BATCH = 10  # per 100 users, caps prolific askers
+ONLY_TAGGED = True  # drop snowballed questions without TAG
+RANDOM_SEED = 329
 
 API = "https://api.stackexchange.com/2.3"
-KEY = os.environ.get(
-    "SE_API_KEY"
-)  #None if missing, works without key at 300 requests a day
+KEY = os.environ.get("SE_API_KEY")  # works without a key, but only 300 requests a day
 
 DATA_DIR = Path(__file__).resolve().parent / "data files"
 RAW_DIR = DATA_DIR / "raw"
 
 
-#API helpers
 def fetch_all(path, max_pages=None, **params):
-    """GET every page of an endpoint."""
     params.update(site="stackoverflow", pagesize=100)
     if KEY:
         params["key"] = KEY
@@ -63,13 +56,13 @@ def fetch_all(path, max_pages=None, **params):
             f"| quota left {data.get('quota_remaining')}"
         )
 
-        if data.get("backoff"):  #API asks to wait
+        if data.get("backoff"):
             print(f"  backing off {data['backoff']}s")
             time.sleep(data["backoff"])
         if not data.get("has_more") or (max_pages and page >= max_pages):
             break
         page += 1
-        time.sleep(0.25)  #Makes sure to stay under 30 requests a second
+        time.sleep(0.25)  # API limit is 30 requests a second
     return items
 
 
@@ -78,8 +71,8 @@ def chunks(seq, n=100):
         yield seq[i : i + n]
 
 
+# Raw API results are cached so re-running the cleaning doesn't use quota
 def load_or_fetch(name, fetch_fn, refresh):
-    """Cache raw API results so we don't burn quota re-running the cleaner."""
     path = RAW_DIR / f"{name}.json"
     if path.exists() and not refresh:
         print(f"Using cached {path.name}")
@@ -118,9 +111,8 @@ def get_users(user_ids):
     return out
 
 
-def get_user_questions(user_ids): #Downloads all, then throws non-java out later
-    """Every question asked by these users (the API has no tag filter here,
-    so we filter on our side)."""
+# The /users/{ids}/questions endpoint has no tag filter, so it is applied here
+def get_user_questions(user_ids):
     out = []
     for c in chunks(user_ids):
         out += fetch_all(
@@ -135,17 +127,13 @@ def get_user_questions(user_ids): #Downloads all, then throws non-java out later
     return out
 
 
-def owner_id(post): #UID of QA poster
+def owner_id(post):
     return (post.get("owner") or {}).get("user_id")
 
 
+# Wave 0 is the askers of the seed questions. Each wave fetches its users' questions and
+# the answers to them; every new answerer joins the next wave.
 def snowball(seed_q, seed_a, seed_answered_ids, refresh, max_waves, max_users):
-    """Snowball sample outward from the askers of the seed questions.
-
-    Wave 0 = askers of the seed questions. For each wave: fetch all of those
-    users' questions, fetch the answers to them, and every answerer we haven't
-    seen yet becomes the next wave. Returns (questions, answers, user -> wave).
-    """
     rng = random.Random(RANDOM_SEED)
     all_q = {q["question_id"]: q for q in seed_q}
     all_a = {a["answer_id"]: a for a in seed_a}
@@ -159,7 +147,7 @@ def snowball(seed_q, seed_a, seed_answered_ids, refresh, max_waves, max_users):
             print(f"Wave {wave}: no new users, stopping early")
             break
         if max_users and len(frontier) > max_users:
-            #Users left out stay in data, they just don't get expanded
+            # users left out stay in the data, they just aren't expanded
             frontier = sorted(rng.sample(frontier, max_users))
         print(f"\nWave {wave}: expanding {len(frontier)} users")
         expanding = set(frontier)
@@ -186,7 +174,6 @@ def snowball(seed_q, seed_a, seed_answered_ids, refresh, max_waves, max_users):
         for a in ans:
             all_a.setdefault(a["answer_id"], a)
 
-        #Everyone who answered a question by this wave's users is "related"
         next_frontier = set()
         for a in all_a.values():
             q = all_q.get(a["question_id"])
@@ -200,8 +187,7 @@ def snowball(seed_q, seed_a, seed_answered_ids, refresh, max_waves, max_users):
             f"{len(user_wave)} users total, {len(frontier)} new for wave {wave + 1}"
         )
 
-    #Label answerers on questions of users that weren't expanded (sampled out,
-    #or last wave) as one wave past their asker
+    # answerers of users who were never expanded get labelled one wave past their asker
     for a in sorted(
         all_a.values(),
         key=lambda a: user_wave.get(owner_id(all_q.get(a["question_id"], {})), 1e9),
@@ -214,22 +200,20 @@ def snowball(seed_q, seed_a, seed_answered_ids, refresh, max_waves, max_users):
     return list(all_q.values()), list(all_a.values()), user_wave
 
 
-#Cleaning helpers
+# Code blocks are dropped (noise for Bloom's and toxicity); inline <code> is kept as it's part of the sentence
 def html_to_text(body):
-    """Strip HTML; drop <pre> code blocks (noise for Bloom's/toxicity),
-    keep inline <code> words since they're often part of the sentence."""
-    if not body: #turns HTML body of question or answer into normal text
+    if not body:
         return ""
     soup = BeautifulSoup(body, "html.parser")
     for block in soup.find_all("pre"):
         block.decompose()
-    return " ".join(soup.get_text(" ").split()) #get_text also unescapes &amp; etc.
+    return " ".join(soup.get_text(" ").split())
 
 
 def owner_fields(owner):
     owner = owner or {}
     return (
-        owner.get("user_id"),  #Missing for deleted users
+        owner.get("user_id"),  # missing for deleted users
         html.unescape(owner.get("display_name", "")),
         owner.get("reputation"),
     )
@@ -312,8 +296,8 @@ def clean_users(raw):
     return pd.DataFrame(rows).drop_duplicates("user_id")
 
 
+# Used when FETCH_USER_DETAILS is off: builds users from the owner info already on posts
 def users_from_owners(questions, answers):
-    """Fallback if FETCH_USER_DETAILS is False: use the owner info we already have."""
     cols = ["user_id", "display_name", "reputation"]
     q = questions.rename(
         columns={
@@ -332,7 +316,6 @@ def users_from_owners(questions, answers):
     return pd.concat([q, a]).drop_duplicates("user_id")
 
 
-# Main
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -351,7 +334,6 @@ def main():
 
     (RAW_DIR / "snowball").mkdir(parents=True, exist_ok=True)
 
-    #1. Extract: seed with the top TAG questions, then snowball out through users
     seed_q = load_or_fetch("questions", get_questions, args.refresh)
     answered_ids = [q["question_id"] for q in seed_q if q.get("answer_count", 0) > 0]
     seed_a = load_or_fetch("answers", lambda: get_answers(answered_ids), args.refresh)
@@ -359,13 +341,10 @@ def main():
         seed_q, seed_a, answered_ids, args.refresh, args.waves, args.max_users or None
     )
 
-    #2. Clean
     print("Cleaning...")
     questions = clean_questions(raw_q)
     answers = clean_answers(raw_a)
-    answers = answers[
-        answers.question_id.isin(questions.question_id)
-    ]
+    answers = answers[answers.question_id.isin(questions.question_id)]
 
     user_ids = pd.concat([questions.asker_id, answers.answerer_id]).unique().tolist()
     if FETCH_USER_DETAILS:
@@ -377,7 +356,6 @@ def main():
         users = users_from_owners(questions, answers)
     users["wave"] = users["user_id"].map(user_wave).astype("Int64")
 
-    #3. Export
     questions.to_csv(DATA_DIR / "questions.csv", index=False, encoding="utf-8-sig")
     answers.to_csv(DATA_DIR / "answers.csv", index=False, encoding="utf-8-sig")
     users.to_csv(DATA_DIR / "users.csv", index=False, encoding="utf-8-sig")
